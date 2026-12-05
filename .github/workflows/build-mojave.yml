@@ -1,0 +1,63 @@
+name: Build macOS 10.14 Mojave (LITE)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-mojave:
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "10.14"
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: ntrviewer-hr
+
+      - name: Build NASM and SDL3 from source for 10.14
+        run: |
+          mkdir -p deps && cd deps
+
+          # 1. Build NASM (build-time tool only)
+          curl -LO https://nasm.us
+          tar -xf nasm-2.16.03.tar.xz && cd nasm-2.16.03
+          ./configure --prefix=/usr/local
+          make -j$(sysctl -n hw.logicalcpu)
+          sudo make install
+          cd ..
+
+          # 2. Build SDL3 targeting macOS 10.14
+          git clone --depth 1 --branch release-3.2.8 https://github.com
+          cmake -S SDL -B SDL-build \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14 \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -DSDL_TEST_LIBRARY=OFF
+          cmake --build SDL-build -j$(sysctl -n hw.logicalcpu)
+          sudo cmake --install SDL-build
+
+      - name: Compile NTRViewer-HR (LITE=1)
+        run: |
+          cd ntrviewer-hr
+          export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH"
+          make LITE=1 \
+            CFLAGS="-O3 -fno-strict-aliasing -mmacosx-version-min=10.14" \
+            CPPFLAGS="-Iinclude -I/usr/local/include -DNDEBUG -DEMBED_JPEG_TURBO -DUSE_SDL_RENDERER_ONLY $(pkg-config sdl3 --cflags)" \
+            LDFLAGS="-L/usr/local/lib -mmacosx-version-min=10.14" \
+            -j$(sysctl -n hw.logicalcpu)
+
+      - name: Bundle SDL3 dylib & package
+        run: |
+          mkdir -p macos-mojave/x86_64
+          cp ntrviewer-hr/ntrviewer macos-mojave/
+          cp -L /usr/local/lib/libSDL3.0.dylib macos-mojave/x86_64/
+          install_name_tool -id "@rpath/libSDL3.0.dylib" macos-mojave/x86_64/libSDL3.0.dylib
+          install_name_tool -change "/usr/local/lib/libSDL3.0.dylib" "@rpath/libSDL3.0.dylib" macos-mojave/ntrviewer
+          install_name_tool -add_rpath "@executable_path/x86_64" macos-mojave/ntrviewer
+          codesign --force --sign - macos-mojave/x86_64/libSDL3.0.dylib
+          codesign --force --sign - macos-mojave/ntrviewer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ntrviewer-hr-mojave-10.14
+          path: macos-mojave
