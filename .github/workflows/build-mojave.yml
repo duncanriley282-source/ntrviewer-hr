@@ -33,11 +33,12 @@ jobs:
       - name: Compile NTRViewer-HR (LITE=1)
         run: |
           cd ntrviewer-hr
+          echo 'void init_local_network_access(void) {}' > mojave_stub.c
           export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig"
           make LITE=1 \
             CFLAGS="-O3 -fno-strict-aliasing -mmacosx-version-min=10.14" \
             CPPFLAGS="-Iinclude -I/usr/local/include -DNDEBUG -DEMBED_JPEG_TURBO -DUSE_SDL_RENDERER_ONLY $(pkg-config sdl3 --cflags)" \
-            LDFLAGS="-L/usr/local/lib -mmacosx-version-min=10.14" \
+            LDFLAGS="mojave_stub.c -L/usr/local/lib -mmacosx-version-min=10.14 -Wl,-framework,CoreFoundation" \
             -j$(sysctl -n hw.logicalcpu)
 
       - name: Bundle SDL3 dylib & package
